@@ -1,0 +1,33 @@
+name: Unity License Check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Unity secrets
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          check_secret() {
+            local name="$1"
+            local value="$2"
+
+            if [ -n "${value//[[:space:]]/}" ]; then
+              echo "✅ $name exists"
+            else
+              echo "❌ $name is missing"
+            fi
+          }
+
+          check_secret UNITY_LICENSE "${UNITY_LICENSE:-}"
+          check_secret UNITY_EMAIL "${UNITY_EMAIL:-}"
+          check_secret UNITY_PASSWORD "${UNITY_PASSWORD:-}"
