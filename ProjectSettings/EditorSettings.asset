@@ -24,6 +24,7 @@ EditorSettings:
   m_EnableEditorAsyncCPUTextureLoading: 0
   m_AsyncShaderCompilation: 1
   m_PrefabModeAllowAutoSave: 0
+  m_ParallelImport: 0
   m_EnterPlayModeOptionsEnabled: 1
   m_EnterPlayModeOptions: 0
   m_GameObjectNamingDigits: 0
