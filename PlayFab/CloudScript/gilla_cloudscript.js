@@ -483,6 +483,26 @@ handlers.Economy = function (args, context) {
 // show the whole catalog (the game lets them wear everything).
 handlers.Publish = function (args, context) {
     args = args || {};
+    // Keep the last players who signed in (Title Internal Data Gilla.LastPlayers): lets the title owner
+    // find a player's PlayFab ID from outside the game.
+    try {
+        var lastKey = "Gilla.LastPlayers";
+        var lr = server.GetTitleInternalData({ Keys: [lastKey] });
+        var last = {};
+        try { last = JSON.parse((lr && lr.Data && lr.Data[lastKey]) || "{}") || {}; } catch (e0) { last = {}; }
+        var nm = "";
+        try {
+            var acc = server.GetUserAccountInfo({ PlayFabId: currentPlayerId });
+            nm = (acc && acc.UserInfo && acc.UserInfo.TitleInfo && acc.UserInfo.TitleInfo.DisplayName) || "";
+        } catch (e1) { }
+        last[upper(currentPlayerId)] = { name: nm, at: now() };
+        var lkeys = Object.keys(last);
+        if (lkeys.length > 30) {
+            lkeys.sort(function (a, b) { return (last[a].at || 0) - (last[b].at || 0); });
+            for (var kk = 0; kk < lkeys.length - 30; kk++) delete last[lkeys[kk]];
+        }
+        server.SetTitleInternalData({ Key: lastKey, Value: JSON.stringify(last) });
+    } catch (e2) { log.error("recording player: " + e2); }
     var r = rolesOf(currentPlayerId);
     if ((args.ownerMenu === true && !r.ownerMenu) || (args.staffMenu === true && !r.staffMenu)) {
         var refused = banNotStaff("had it switched on");
