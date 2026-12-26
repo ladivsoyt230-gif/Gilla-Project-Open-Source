@@ -1,0 +1,72 @@
+name: PlayFab Player Admin
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "probe | segments | list | info | prepare"
+        required: true
+        default: "probe"
+        type: string
+      player_id:
+        description: "PlayFab ID (for info / prepare)"
+        required: false
+        default: ""
+        type: string
+      display_name:
+        description: "Display name to set (prepare)"
+        required: false
+        default: "Ladivso"
+        type: string
+      grant:
+        description: "What prepare gives: all | roles | none"
+        required: false
+        default: "all"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playfab-player-admin
+  cancel-in-progress: false
+
+jobs:
+  admin:
+    name: PlayFab player admin
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          lfs: false
+
+      - name: Run player admin tool
+        shell: bash
+        env:
+          PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
+          PLAYFAB_SECRET_KEY: ${{ secrets.PLAYFAB_SECRET_KEY }}
+          ACTION: ${{ inputs.action }}
+          PLAYER_ID: ${{ inputs.player_id }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          GRANT: ${{ inputs.grant }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAYFAB_TITLE_ID:-}" ] || [ -z "${PLAYFAB_SECRET_KEY:-}" ]; then
+            echo "::error title=Missing PlayFab secrets::PLAYFAB_TITLE_ID / PLAYFAB_SECRET_KEY are not set"
+            exit 1
+          fi
+          args=("$ACTION")
+          case "$ACTION" in
+            info|prepare)
+              if [ -z "$PLAYER_ID" ]; then echo "::error title=player_id required::Give the PlayFab ID"; exit 1; fi
+              args+=(--player-id "$PLAYER_ID")
+              ;;
+          esac
+          if [ "$ACTION" = "prepare" ]; then
+            args+=(--display-name "$DISPLAY_NAME" --roles "owner,dev,admin,moderator" --grant "${GRANT:-all}")
+          fi
+          python3 scripts/playfab_player_tool.py "${args[@]}"
