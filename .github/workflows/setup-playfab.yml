@@ -1,0 +1,79 @@
+name: Deploy PlayFab Server (CloudScript + Catalog)
+
+on:
+  workflow_dispatch:
+    inputs:
+      owner_playfab_id:
+        description: "Optional PlayFab ID to set as GillaStaff owner (Game Manager -> Players -> your PlayFab ID)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-playfab-server
+  cancel-in-progress: false
+
+jobs:
+  deploy-playfab:
+    name: Deploy PlayFab server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          lfs: false
+
+      - name: Validate PlayFab secrets
+        shell: bash
+        env:
+          PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
+          PLAYFAB_SECRET_KEY: ${{ secrets.PLAYFAB_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in PLAYFAB_TITLE_ID PLAYFAB_SECRET_KEY; do
+            val="${!name:-}"
+            if [ -z "$(printf '%s' "$val" | tr -d '[:space:]')" ]; then
+              echo "::error title=Missing GitHub secret::${name} is empty. Add it under Settings -> Secrets and variables -> Actions."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+
+      - name: Upload CloudScript and Economy v2 catalog
+        shell: bash
+        env:
+          PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
+          PLAYFAB_SECRET_KEY: ${{ secrets.PLAYFAB_SECRET_KEY }}
+          OWNER_ID: ${{ inputs.owner_playfab_id }}
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/setup_playfab.py ]; then
+            echo "::error title=Missing setup script::scripts/setup_playfab.py was not found in this ref."
+            exit 1
+          fi
+          args=(--title-id "$PLAYFAB_TITLE_ID" --secret-key "$PLAYFAB_SECRET_KEY")
+          owner="$(printf '%s' "${OWNER_ID:-}" | tr -d '[:space:]')"
+          if [ -n "$owner" ]; then
+            args=(--title-id "$PLAYFAB_TITLE_ID" --secret-key "$PLAYFAB_SECRET_KEY" --owner-playfab-id "$owner")
+          fi
+          python3 scripts/setup_playfab.py "${args[@]}"
+
+      - name: Patch server IDs in project copy and run health check
+        shell: bash
+        env:
+          PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
+          PLAYFAB_SECRET_KEY: ${{ secrets.PLAYFAB_SECRET_KEY }}
+          PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
+          PHOTON_VOICE_APP_ID: ${{ secrets.PHOTON_VOICE_APP_ID }}
+        run: |
+          set -euo pipefail
+          export PHOTON_REGION="${PHOTON_REGION:-usw}"
+          python3 scripts/configure_servers.py --region "$PHOTON_REGION"
+          python3 scripts/check_servers.py --project-dir . --expect-items 180
