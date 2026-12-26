@@ -56,9 +56,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-Android-${{ runner.os }}-v3-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
+          key: Library-Android-${{ runner.os }}-v4-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
           restore-keys: |
-            Library-Android-${{ runner.os }}-v3-
+            Library-Android-${{ runner.os }}-v4-
 
       - name: Написать стартовый summary (RU)
         shell: bash
@@ -119,7 +119,154 @@ jobs:
           python3 scripts/configure_servers.py --region "$PHOTON_REGION"
 
       # ---------------------------------------------------------------
-      # Сборка Unity + watcher, который следит за логом и пишет статус
+      # Очистка перед прогревом: удалить остаточные файлы Worker и ShaderCache
+      # ---------------------------------------------------------------
+      - name: Очистка остаточных файлов перед прогревом
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf Library/ShaderCache 2>/dev/null || true
+          rm -f AssetImportWorker*.log 2>/dev/null || true
+          echo "Очистка завершена: ShaderCache и AssetImportWorker*.log удалены"
+
+      # ---------------------------------------------------------------
+      # Прогрев: принудительно последовательный импорт, без -nographics
+      # ---------------------------------------------------------------
+      - name: Прогрев Unity (принудительный последовательный импорт)
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          STALL_MINUTES: ${{ inputs.stall_minutes || '10' }}
+        run: |
+          set -euo pipefail
+
+          LOG_FILE="$RUNNER_TEMP/unity_prewarm.log"
+          SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
+          STALL_SEC=$(( STALL_MINUTES * 60 ))
+          START_TS=$(date +%s)
+
+          echo "Прогрев: лог $LOG_FILE"
+          echo "Режим импорта: InProcess (без Worker)"
+
+          (
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE:/github/workspace" \
+              -w /github/workspace \
+              -e UNITY_LICENSE \
+              -e UNITY_EMAIL \
+              -e UNITY_PASSWORD \
+              unityci/editor:ubuntu-6000.3.21f1-android-4.0.0 \
+              bash -c '
+                /opt/unity/Editor/Unity \
+                  -batchmode -quit \
+                  -projectPath /github/workspace \
+                  -buildTarget Android \
+                  -refreshImportMode InProcess \
+                  -desiredWorkerCount 0 \
+                  -standbyWorkerCount 0 \
+                  -logFile -
+              '
+            echo $? > "$RUNNER_TEMP/prewarm_exit_code"
+          ) > "$LOG_FILE" 2>&1 &
+          PREWARM_PID=$!
+
+          LAST_SIZE=0
+          LAST_CHANGE_TS=$(date +%s)
+          LAST_IMPORT="(пока нет)"
+          STALL_REPORTED=0
+          TOTAL_LINES=0
+
+          while kill -0 "$PREWARM_PID" 2>/dev/null; do
+            sleep 30
+            NOW=$(date +%s)
+            ELAPSED=$(( NOW - START_TS ))
+            SIZE=$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)
+
+            if [ -s "$LOG_FILE" ]; then
+              TOTAL_LINES=$(wc -l < "$LOG_FILE" 2>/dev/null || echo 0)
+              LAST_IMPORT=$(grep -E 'Start importing ' "$LOG_FILE" 2>/dev/null | tail -1 | sed -E 's/.*Start importing ([^ ]+).*/\1/' || echo "(нет)")
+            fi
+
+            if [ "$SIZE" -gt "$LAST_SIZE" ]; then
+              LAST_SIZE="$SIZE"
+              LAST_CHANGE_TS="$NOW"
+              STALL_REPORTED=0
+              STATE="🟢 идёт прогрев/импорт"
+            else
+              IDLE=$(( NOW - LAST_CHANGE_TS ))
+              if [ "$IDLE" -ge "$STALL_SEC" ]; then
+                STATE="🔴 ВОЗМОЖНОЕ ЗАВИСАНИЕ на прогреве (${IDLE}s без изменений)"
+                if [ "$STALL_REPORTED" -eq 0 ]; then
+                  echo "::warning title=Зависание на прогреве::Лог не меняется ${IDLE} секунд. Последний ассет: $LAST_IMPORT"
+                  STALL_REPORTED=1
+                fi
+              else
+                STATE="🟡 лог не меняется ${IDLE}s"
+              fi
+            fi
+
+            {
+              echo ""
+              echo "#### 🔥 Прогрев Unity"
+              echo "- Прошло: $(( ELAPSED / 60 )) мин $(( ELAPSED % 60 )) сек"
+              echo "- Строк в логе: $TOTAL_LINES"
+              echo "- Последний импорт: \`$LAST_IMPORT\`"
+              echo "- Статус: $STATE"
+            } > "$RUNNER_TEMP/monitor_summary.md"
+
+            if grep -q '<!-- PREWARM_START -->' "$SUMMARY_FILE" 2>/dev/null; then
+              python3 - "$SUMMARY_FILE" "$RUNNER_TEMP/monitor_summary.md" <<'PY'
+          import sys, re
+          summary_path, block_path = sys.argv[1], sys.argv[2]
+          with open(summary_path, 'r', encoding='utf-8') as f:
+              text = f.read()
+          with open(block_path, 'r', encoding='utf-8') as f:
+              block = f.read()
+          pattern = re.compile(r'<!-- PREWARM_START -->.*?<!-- PREWARM_END -->', re.S)
+          text = pattern.sub('<!-- PREWARM_START -->\n' + block + '\n<!-- PREWARM_END -->', text)
+          with open(summary_path, 'w', encoding='utf-8') as f:
+              f.write(text)
+          PY
+            else
+              {
+                echo ""
+                echo "<!-- PREWARM_START -->"
+                cat "$RUNNER_TEMP/monitor_summary.md"
+                echo "<!-- PREWARM_END -->"
+              } >> "$SUMMARY_FILE"
+            fi
+          done
+
+          wait "$PREWARM_PID" || true
+          EXIT_CODE=$(cat "$RUNNER_TEMP/prewarm_exit_code" 2>/dev/null || echo 1)
+          FINAL_STATE=$([ "$EXIT_CODE" -eq 0 ] && echo "✅ Прогрев завершён" || echo "❌ Прогрев упал (код $EXIT_CODE)")
+
+          if grep -q '<!-- PREWARM_START -->' "$SUMMARY_FILE" 2>/dev/null; then
+            python3 - "$SUMMARY_FILE" <<PY
+          import sys, re
+          p = sys.argv[1]
+          with open(p, 'r', encoding='utf-8') as f:
+              t = f.read()
+          t = re.sub(r'<!-- PREWARM_START -->.*?<!-- PREWARM_END -->',
+                     '''<!-- PREWARM_START -->
+          #### 🔥 Прогрев Unity — итог
+          - Статус: $FINAL_STATE
+          - Код выхода: $EXIT_CODE
+          - Последний импорт: \`$LAST_IMPORT\`
+          - Всего строк: $TOTAL_LINES
+          <!-- PREWARM_END -->''', t, flags=re.S)
+          with open(p, 'w', encoding='utf-8') as f:
+              f.write(t)
+          PY
+          fi
+
+          echo "Код выхода прогрева: $EXIT_CODE"
+          exit "$EXIT_CODE"
+
+      # ---------------------------------------------------------------
+      # Сборка APK: также принудительно InProcess, плюс очистка после
       # ---------------------------------------------------------------
       - name: Сборка APK (Unity) с мониторингом зависания
         id: unity_build
@@ -137,22 +284,16 @@ jobs:
           STALL_SEC=$(( STALL_MINUTES * 60 ))
           START_TS=$(date +%s)
 
-          echo "Лог Unity: $LOG_FILE"
-          echo "Порог зависания: ${STALL_MINUTES} мин"
+          echo "Лог сборки: $LOG_FILE"
+          echo "Режим импорта: InProcess (без Worker)"
 
-          # Запускаем сборку в фоне, перенаправляя весь вывод в лог-файл
           (
-            # Используем docker-образ game-ci/unity-builder напрямую
-            # (эквивалент game-ci/unity-builder@v6, но с контролем вывода)
             docker run --rm \
               -v "$GITHUB_WORKSPACE:/github/workspace" \
               -w /github/workspace \
               -e UNITY_LICENSE \
               -e UNITY_EMAIL \
               -e UNITY_PASSWORD \
-              -e GAME_CI_UNITY_SETTINGS='EditorUserSettings.desiredImportWorkerCount = 0
-          EditorUserSettings.standbyImportWorkerCount = 0
-          EditorSettings.refreshImportMode = InProcess' \
               unityci/editor:ubuntu-6000.3.21f1-android-4.0.0 \
               bash -c '
                 /opt/unity/Editor/Unity \
@@ -160,14 +301,15 @@ jobs:
                   -projectPath /github/workspace \
                   -buildTarget Android \
                   -executeMethod GillaBuild.Apk \
-                  -job-worker-count 1 \
+                  -refreshImportMode InProcess \
+                  -desiredWorkerCount 0 \
+                  -standbyWorkerCount 0 \
                   -logFile -
               '
             echo $? > "$RUNNER_TEMP/unity_exit_code"
           ) > "$LOG_FILE" 2>&1 &
           BUILD_PID=$!
 
-          # Watcher: раз в 30 секунд проверяет рост лога
           LAST_SIZE=0
           LAST_CHANGE_TS=$(date +%s)
           LAST_IMPORT="(пока нет)"
@@ -180,7 +322,6 @@ jobs:
             ELAPSED=$(( NOW - START_TS ))
             SIZE=$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)
 
-            # Считаем строки и последний импорт
             if [ -s "$LOG_FILE" ]; then
               TOTAL_LINES=$(wc -l < "$LOG_FILE" 2>/dev/null || echo 0)
               LAST_IMPORT=$(grep -E 'Start importing ' "$LOG_FILE" 2>/dev/null | tail -1 | sed -E 's/.*Start importing ([^ ]+).*/\1/' || echo "(нет)")
@@ -190,7 +331,7 @@ jobs:
               LAST_SIZE="$SIZE"
               LAST_CHANGE_TS="$NOW"
               STALL_REPORTED=0
-              STATE="🟢 идёт импорт/сборка"
+              STATE="🟢 идёт сборка"
             else
               IDLE=$(( NOW - LAST_CHANGE_TS ))
               if [ "$IDLE" -ge "$STALL_SEC" ]; then
@@ -214,9 +355,7 @@ jobs:
               echo "- Статус: $STATE"
             } > "$RUNNER_TEMP/monitor_summary.md"
 
-            # Перезаписываем блок мониторинга в summary (между маркерами)
             if grep -q '<!-- MONITOR_START -->' "$SUMMARY_FILE" 2>/dev/null; then
-              # Удаляем старый блок
               python3 - "$SUMMARY_FILE" "$RUNNER_TEMP/monitor_summary.md" <<'PY'
           import sys, re
           summary_path, block_path = sys.argv[1], sys.argv[2]
@@ -225,12 +364,9 @@ jobs:
           with open(block_path, 'r', encoding='utf-8') as f:
               block = f.read()
           pattern = re.compile(r'<!-- MONITOR_START -->.*?<!-- MONITOR_END -->', re.S)
-          new = pattern.sub(
-              '<!-- MONITOR_START -->\n' + block + '\n<!-- MONITOR_END -->',
-              text
-          )
+          text = pattern.sub('<!-- MONITOR_START -->\n' + block + '\n<!-- MONITOR_END -->', text)
           with open(summary_path, 'w', encoding='utf-8') as f:
-              f.write(new)
+              f.write(text)
           PY
             else
               {
@@ -242,11 +378,8 @@ jobs:
             fi
           done
 
-          # Ждём завершения процесса и получаем код возврата
           wait "$BUILD_PID" || true
           EXIT_CODE=$(cat "$RUNNER_TEMP/unity_exit_code" 2>/dev/null || echo 1)
-
-          # Финальный статус в summary
           FINAL_STATE=$([ "$EXIT_CODE" -eq 0 ] && echo "✅ Сборка завершена успешно" || echo "❌ Сборка упала (код $EXIT_CODE)")
 
           if grep -q '<!-- MONITOR_START -->' "$SUMMARY_FILE" 2>/dev/null; then
@@ -272,7 +405,23 @@ jobs:
           exit "$EXIT_CODE"
 
       # ---------------------------------------------------------------
-      # Копирование и загрузка APK (как раньше)
+      # Очистка после сборки: удалить compressed_assets, предотвратить сбои Gradle
+      # ---------------------------------------------------------------
+      - name: Очистка после сборки (compressed_assets)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="./Library/Bee/Android/Prj/IL2CPP/Gradle/launcher/build/intermediates/compressed_assets"
+          if [ -d "$DIR" ]; then
+            rm -rf "$DIR"
+            echo "Удалено: $DIR"
+          else
+            echo "Каталог не существует, пропуск: $DIR"
+          fi
+
+      # ---------------------------------------------------------------
+      # Копирование и загрузка APK
       # ---------------------------------------------------------------
       - name: Найти и скопировать APK
         shell: bash
