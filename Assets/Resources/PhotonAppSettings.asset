@@ -16,7 +16,7 @@ MonoBehaviour:
     AppIdFusion: c4e2cd9b-630c-4e39-8731-50ce45604dcf
     AppIdChat: 
     AppIdVoice: d30fd933-895f-4c05-afb2-9b8f11e10851
-    AppVersion: 
+    AppVersion: 1.0 
     UseNameServer: 1
     FixedRegion: usw
     Server: 
