@@ -276,7 +276,7 @@ def cmd_title_data(t):
 
 def cmd_test_inventory(t):
     """Creates a throwaway test player and tries to add items to it (does the title allow Inventory v2?)."""
-    st, ans = t.admin("/Server/LoginWithServerCustomId", {"CustomId": "gilla-admin-test-player", "CreateAccount": True})
+    st, ans = t.admin("/Server/LoginWithServerCustomId", {"ServerCustomId": "gilla-admin-test-player", "CreateAccount": True})
     ok, d = show("Server/LoginWithServerCustomId", st, ans)
     if not ok:
         return 1
