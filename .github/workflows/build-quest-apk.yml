@@ -56,9 +56,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-Android-${{ runner.os }}-v4-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
+          key: Library-Android-${{ runner.os }}-v5-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
           restore-keys: |
-            Library-Android-${{ runner.os }}-v4-
+            Library-Android-${{ runner.os }}-v5-
 
       - name: Написать стартовый summary (RU)
         shell: bash
@@ -119,9 +119,9 @@ jobs:
           python3 scripts/configure_servers.py --region "$PHOTON_REGION"
 
       # ---------------------------------------------------------------
-      # Очистка перед прогревом: удалить остаточные файлы Worker и ShaderCache
+      # Очистка остатков Worker/ShaderCache перед прогревом
       # ---------------------------------------------------------------
-      - name: Очистка остаточных файлов перед прогревом
+      - name: Очистка остаточных файлов
         shell: bash
         run: |
           set -euo pipefail
@@ -130,9 +130,10 @@ jobs:
           echo "Очистка завершена: ShaderCache и AssetImportWorker*.log удалены"
 
       # ---------------------------------------------------------------
-      # Прогрев: принудительно последовательный импорт, без -nographics
+      # Прогрев: только легальные параметры CLI, без -nographics
       # ---------------------------------------------------------------
-      - name: Прогрев Unity (принудительный последовательный импорт)
+      - name: Прогрев Unity (импорт Library, без Worker-флагов)
+        continue-on-error: true
         shell: bash
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -148,7 +149,6 @@ jobs:
           START_TS=$(date +%s)
 
           echo "Прогрев: лог $LOG_FILE"
-          echo "Режим импорта: InProcess (без Worker)"
 
           (
             docker run --rm \
@@ -163,9 +163,6 @@ jobs:
                   -batchmode -quit \
                   -projectPath /github/workspace \
                   -buildTarget Android \
-                  -refreshImportMode InProcess \
-                  -desiredWorkerCount 0 \
-                  -standbyWorkerCount 0 \
                   -logFile -
               '
             echo $? > "$RUNNER_TEMP/prewarm_exit_code"
@@ -241,7 +238,7 @@ jobs:
 
           wait "$PREWARM_PID" || true
           EXIT_CODE=$(cat "$RUNNER_TEMP/prewarm_exit_code" 2>/dev/null || echo 1)
-          FINAL_STATE=$([ "$EXIT_CODE" -eq 0 ] && echo "✅ Прогрев завершён" || echo "❌ Прогрев упал (код $EXIT_CODE)")
+          FINAL_STATE=$([ "$EXIT_CODE" -eq 0 ] && echo "✅ Прогрев завершён" || echo "❌ Прогрев упал (код $EXIT_CODE) — сборка продолжится")
 
           if grep -q '<!-- PREWARM_START -->' "$SUMMARY_FILE" 2>/dev/null; then
             python3 - "$SUMMARY_FILE" <<PY
@@ -263,10 +260,11 @@ jobs:
           fi
 
           echo "Код выхода прогрева: $EXIT_CODE"
-          exit "$EXIT_CODE"
+          # Не валим job: если прогрев не удался, сборка всё равно попробует
+          exit 0
 
       # ---------------------------------------------------------------
-      # Сборка APK: также принудительно InProcess, плюс очистка после
+      # Сборка APK: game-ci/unity-builder@v4, с мониторингом лога
       # ---------------------------------------------------------------
       - name: Сборка APK (Unity) с мониторингом зависания
         id: unity_build
@@ -285,7 +283,6 @@ jobs:
           START_TS=$(date +%s)
 
           echo "Лог сборки: $LOG_FILE"
-          echo "Режим импорта: InProcess (без Worker)"
 
           (
             docker run --rm \
@@ -294,6 +291,9 @@ jobs:
               -e UNITY_LICENSE \
               -e UNITY_EMAIL \
               -e UNITY_PASSWORD \
+              -e GAME_CI_UNITY_SETTINGS='EditorUserSettings.desiredImportWorkerCount = 0
+          EditorUserSettings.standbyImportWorkerCount = 0
+          EditorSettings.refreshImportMode = InProcess' \
               unityci/editor:ubuntu-6000.3.21f1-android-4.0.0 \
               bash -c '
                 /opt/unity/Editor/Unity \
@@ -301,9 +301,6 @@ jobs:
                   -projectPath /github/workspace \
                   -buildTarget Android \
                   -executeMethod GillaBuild.Apk \
-                  -refreshImportMode InProcess \
-                  -desiredWorkerCount 0 \
-                  -standbyWorkerCount 0 \
                   -logFile -
               '
             echo $? > "$RUNNER_TEMP/unity_exit_code"
@@ -405,7 +402,7 @@ jobs:
           exit "$EXIT_CODE"
 
       # ---------------------------------------------------------------
-      # Очистка после сборки: удалить compressed_assets, предотвратить сбои Gradle
+      # Очистка после сборки
       # ---------------------------------------------------------------
       - name: Очистка после сборки (compressed_assets)
         if: always()
