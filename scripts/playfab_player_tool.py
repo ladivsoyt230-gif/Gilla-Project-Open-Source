@@ -268,6 +268,43 @@ def cmd_prepare(t, player_id, name, roles, grant, coins, bolts):
     return rc
 
 
+def cmd_title_data(t):
+    st, ans = t.admin("/Admin/GetTitleInternalData", {})
+    ok, d = show("Admin/GetTitleInternalData", st, ans)
+    return 0 if ok else 1
+
+
+def cmd_test_inventory(t):
+    """Creates a throwaway test player and tries to add items to it (does the title allow Inventory v2?)."""
+    st, ans = t.admin("/Server/LoginWithServerCustomId", {"CustomId": "gilla-admin-test-player", "CreateAccount": True})
+    ok, d = show("Server/LoginWithServerCustomId", st, ans)
+    if not ok:
+        return 1
+    pid = d.get("PlayFabId")
+    print("   test player:", pid)
+    st, ans = t.admin("/Admin/GetUserAccountInfo", {"PlayFabId": pid})
+    ok, info = show("Admin/GetUserAccountInfo", st, ans)
+    if not ok:
+        return 1
+    ti = (info.get("UserInfo") or {}).get("TitleInfo") or {}
+    tp = ti.get("TitlePlayerAccount") or {}
+    print("   display name:", ti.get("DisplayName"), "| title player entity:", tp.get("Id"), tp.get("Type"))
+    if not tp.get("Id"):
+        return 1
+    ent = {"Id": tp["Id"], "Type": tp.get("Type") or "title_player_account"}
+    for desc, item in (
+        ("FriendlyId VipTag", {"AlternateId": {"Type": "FriendlyId", "Value": "VipTag"}}),
+        ("Id VipTag", {"Id": "VipTag"}),
+    ):
+        st, ans = t.entity("/Inventory/AddInventoryItems", {"Entity": ent, "Item": item, "Amount": 1})
+        show("Inventory/AddInventoryItems [%s]" % desc, st, ans)
+    st, ans = t.entity("/Inventory/GetInventoryItems", {"Entity": ent, "Count": 50})
+    show("Inventory/GetInventoryItems", st, ans)
+    st, ans = t.entity("/Inventory/GetInventoryCollectionIds", {"Entity": ent})
+    show("Inventory/GetInventoryCollectionIds", st, ans)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--title-id", default=os.environ.get("PLAYFAB_TITLE_ID", ""))
@@ -281,6 +318,8 @@ def main():
     p.add_argument("--limit", type=int, default=200)
     p = sub.add_parser("info")
     p.add_argument("--player-id", required=True)
+    sub.add_parser("title-data")
+    sub.add_parser("test-inventory")
     p = sub.add_parser("prepare")
     p.add_argument("--player-id", required=True)
     p.add_argument("--display-name", default="Ladivso")
@@ -304,6 +343,10 @@ def main():
         return cmd_list(t, a.segment, a.limit)
     if a.cmd == "info":
         return cmd_info(t, a.player_id.strip())
+    if a.cmd == "title-data":
+        return cmd_title_data(t)
+    if a.cmd == "test-inventory":
+        return cmd_test_inventory(t)
     if a.cmd == "prepare":
         roles = [r.strip() for r in (a.roles or "").split(",") if r.strip()]
         return cmd_prepare(t, a.player_id.strip(), (a.display_name or "").strip(), roles, a.grant, a.coins, a.bolts)
