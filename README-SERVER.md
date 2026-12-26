@@ -62,6 +62,8 @@ python3 scripts/setup_playfab.py --title-id <TITLE_ID> --secret-key <SECRET_KEY>
   --owner-playfab-id <ТВОЙ_PLAYFAB_ID>
 ```
 
+(или запусти workflow **Actions → Deploy PlayFab Server** и укажи PlayFab ID в поле `owner_playfab_id` — он возьмёт Title ID и Secret Key из секретов репозитория).
+
 Скрипт пропишет тебя в Title Internal Data `GillaStaff` (`{"owner":["..."]}`) — это то же самое, что `STAFF` в CloudScript. После этого в игре откроется owner-меню (в шлеме — удерживать **Y** на левом контроллере, в редакторе — **M**).
    - Публичные теги `CreatorTag` / `BetaTag` / `VipTag` выдаются в Game Manager → Players → Inventory (V2) по Friendly ID.
 
