@@ -4,29 +4,23 @@ on:
   workflow_dispatch:
     inputs:
       region:
-        description: "Photon region (PhotonAppSettings.asset -> FixedRegion)"
+        description: "Photon region"
         required: true
         default: usw
         type: choice
-        options:
-          - usw
-          - us
-          - eu
-          - asia
-          - jp
-          - au
-          - in
-          - ru
-          - sa
-          - kr
+        options: [usw, us, eu, asia, jp, au, in, ru, sa, kr]
       note:
-        description: "Optional note for the run summary"
+        description: "Заметка для summary"
         required: false
         default: ""
         type: string
+      stall_minutes:
+        description: "Через сколько минут без новых строк считать зависанием"
+        required: false
+        default: "10"
+        type: string
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
 
 permissions:
   contents: write
@@ -55,19 +49,18 @@ jobs:
           dotnet: true
           haskell: true
           large-packages: true
-          docker-images: true
+          docker-images: false
           swap-storage: false
 
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-Android-${{ runner.os }}-v2-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
+          key: Library-Android-${{ runner.os }}-v3-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
           restore-keys: |
-            Library-Android-${{ runner.os }}-v2-
-            Library-Android-${{ runner.os }}-
+            Library-Android-${{ runner.os }}-v3-
 
-      - name: Write run summary
+      - name: Написать стартовый summary (RU)
         shell: bash
         env:
           BUILD_NOTE: ${{ inputs.note }}
@@ -77,56 +70,44 @@ jobs:
           set -euo pipefail
           note_one_line="$(printf '%s' "${BUILD_NOTE:-}" | tr '\r\n' '  ')"
           {
-            echo "### Gilla Quest APK build"
+            echo "### Сборка Gilla Quest APK"
             echo ""
-            echo "- Ref: \`$BUILD_REF\`"
-            echo "- Commit: \`$GITHUB_SHA\`"
-            echo "- Photon region: \`$BUILD_REGION\`"
-            if test -n "$note_one_line"; then
-              echo "- Note: $note_one_line"
-            fi
+            echo "- Ветка/тег: \`$BUILD_REF\`"
+            echo "- Коммит: \`$GITHUB_SHA\`"
+            echo "- Регион Photon: \`$BUILD_REGION\`"
+            if test -n "$note_one_line"; then echo "- Заметка: $note_one_line"; fi
+            echo "- Начало: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo ""
+            echo "#### Статус"
+            echo "🟡 Ожидание запуска сборки..."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Validate required secrets
+      - name: Проверка секретов
         shell: bash
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
-          PHOTON_VOICE_APP_ID: ${{ secrets.PHOTON_VOICE_APP_ID }}
           PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
         run: |
           set -euo pipefail
           missing=0
-          check_required() {
-            local name="$1"
-            local value="$2"
-            local compact
-            compact="$(printf '%s' "$value" | tr -d '[:space:]')"
-            if ! test -n "$compact"; then
-              echo "::error title=Missing GitHub secret::${name} is empty. Add it under Settings -> Secrets and variables -> Actions -> New repository secret."
+          check() {
+            local n="$1" v="$2"
+            if ! test -n "$(printf '%s' "$v" | tr -d '[:space:]')"; then
+              echo "::error title=Отсутствует секрет::${n} пустой."
               missing=1
             fi
           }
+          check UNITY_LICENSE "${UNITY_LICENSE:-}"
+          check UNITY_EMAIL "${UNITY_EMAIL:-}"
+          check UNITY_PASSWORD "${UNITY_PASSWORD:-}"
+          check PHOTON_FUSION_APP_ID "${PHOTON_FUSION_APP_ID:-}"
+          check PLAYFAB_TITLE_ID "${PLAYFAB_TITLE_ID:-}"
+          if [ "$missing" -ne 0 ]; then exit 1; fi
 
-          check_required UNITY_LICENSE "${UNITY_LICENSE:-}"
-          check_required UNITY_EMAIL "${UNITY_EMAIL:-}"
-          check_required UNITY_PASSWORD "${UNITY_PASSWORD:-}"
-          check_required PHOTON_FUSION_APP_ID "${PHOTON_FUSION_APP_ID:-}"
-          check_required PLAYFAB_TITLE_ID "${PLAYFAB_TITLE_ID:-}"
-
-          voice_compact="$(printf '%s' "${PHOTON_VOICE_APP_ID:-}" | tr -d '[:space:]')"
-          if ! test -n "$voice_compact"; then
-            echo "::warning title=PHOTON_VOICE_APP_ID is empty::Leaving the Photon Voice App ID already present in Assets/Resources/PhotonAppSettings.asset unchanged."
-          fi
-
-          if [ "$missing" -ne 0 ]; then
-            echo "Required secrets are missing; see the errors above."
-            exit 1
-          fi
-
-      - name: Configure Photon and PlayFab servers
+      - name: Настройка Photon и PlayFab
         shell: bash
         env:
           PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
@@ -135,33 +116,165 @@ jobs:
           PHOTON_REGION: ${{ inputs.region || 'usw' }}
         run: |
           set -euo pipefail
-          if [ ! -f scripts/configure_servers.py ]; then
-            echo "::error title=Missing configure script::scripts/configure_servers.py was not found in this ref. Commit it to the repository root and re-run."
-            exit 1
-          fi
           python3 scripts/configure_servers.py --region "$PHOTON_REGION"
 
-      - name: Build Quest APK with GillaBuild.Apk
-        uses: game-ci/unity-builder@v4
-        timeout-minutes: 180
+      # ---------------------------------------------------------------
+      # Сборка Unity + watcher, который следит за логом и пишет статус
+      # ---------------------------------------------------------------
+      - name: Сборка APK (Unity) с мониторингом зависания
+        id: unity_build
+        shell: bash
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityVersion: 6000.3.21f1
-          targetPlatform: Android
-          containerRegistryImageVersion: '4'
-          buildMethod: GillaBuild.Apk
-          allowDirtyBuild: true
-          # GillaBuild.Apk builds its own APK into GIllaAPK/Gilla.apk and ignores
-          # GameCI's buildName/androidVersionCode/androidExportType. "None" also
-          # stops unity-builder from running `git fetch --unshallow` on our
-          # fetch-depth: 1 checkout (the default "Semantic" scheme does that).
-          versioning: None
+          STALL_MINUTES: ${{ inputs.stall_minutes || '10' }}
+        run: |
+          set -euo pipefail
 
-      - name: Locate and copy APK
-        id: locate_apk
+          LOG_FILE="$RUNNER_TEMP/unity_build.log"
+          SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
+          STALL_SEC=$(( STALL_MINUTES * 60 ))
+          START_TS=$(date +%s)
+
+          echo "Лог Unity: $LOG_FILE"
+          echo "Порог зависания: ${STALL_MINUTES} мин"
+
+          # Запускаем сборку в фоне, перенаправляя весь вывод в лог-файл
+          (
+            # Используем docker-образ game-ci/unity-builder напрямую
+            # (эквивалент game-ci/unity-builder@v6, но с контролем вывода)
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE:/github/workspace" \
+              -w /github/workspace \
+              -e UNITY_LICENSE \
+              -e UNITY_EMAIL \
+              -e UNITY_PASSWORD \
+              -e GAME_CI_UNITY_SETTINGS='EditorUserSettings.desiredImportWorkerCount = 0
+          EditorUserSettings.standbyImportWorkerCount = 0
+          EditorSettings.refreshImportMode = InProcess' \
+              unityci/editor:ubuntu-6000.3.21f1-android-4.0.0 \
+              bash -c '
+                /opt/unity/Editor/Unity \
+                  -batchmode -nographics -quit \
+                  -projectPath /github/workspace \
+                  -buildTarget Android \
+                  -executeMethod GillaBuild.Apk \
+                  -job-worker-count 1 \
+                  -logFile -
+              '
+            echo $? > "$RUNNER_TEMP/unity_exit_code"
+          ) > "$LOG_FILE" 2>&1 &
+          BUILD_PID=$!
+
+          # Watcher: раз в 30 секунд проверяет рост лога
+          LAST_SIZE=0
+          LAST_CHANGE_TS=$(date +%s)
+          LAST_IMPORT="(пока нет)"
+          STALL_REPORTED=0
+          TOTAL_LINES=0
+
+          while kill -0 "$BUILD_PID" 2>/dev/null; do
+            sleep 30
+            NOW=$(date +%s)
+            ELAPSED=$(( NOW - START_TS ))
+            SIZE=$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)
+
+            # Считаем строки и последний импорт
+            if [ -s "$LOG_FILE" ]; then
+              TOTAL_LINES=$(wc -l < "$LOG_FILE" 2>/dev/null || echo 0)
+              LAST_IMPORT=$(grep -E 'Start importing ' "$LOG_FILE" 2>/dev/null | tail -1 | sed -E 's/.*Start importing ([^ ]+).*/\1/' || echo "(нет)")
+            fi
+
+            if [ "$SIZE" -gt "$LAST_SIZE" ]; then
+              LAST_SIZE="$SIZE"
+              LAST_CHANGE_TS="$NOW"
+              STALL_REPORTED=0
+              STATE="🟢 идёт импорт/сборка"
+            else
+              IDLE=$(( NOW - LAST_CHANGE_TS ))
+              if [ "$IDLE" -ge "$STALL_SEC" ]; then
+                STATE="🔴 ВОЗМОЖНОЕ ЗАВИСАНИЕ (${IDLE}s без изменений)"
+                if [ "$STALL_REPORTED" -eq 0 ]; then
+                  echo "::warning title=Возможное зависание::Лог Unity не меняется ${IDLE} секунд. Последний ассет: $LAST_IMPORT"
+                  STALL_REPORTED=1
+                fi
+              else
+                STATE="🟡 лог не меняется ${IDLE}s"
+              fi
+            fi
+
+            {
+              echo ""
+              echo "#### 📊 Мониторинг сборки"
+              echo "- Прошло: $(( ELAPSED / 60 )) мин $(( ELAPSED % 60 )) сек"
+              echo "- Строк в логе: $TOTAL_LINES"
+              echo "- Размер лога: $(( SIZE / 1024 )) КБ"
+              echo "- Последний импорт: \`$LAST_IMPORT\`"
+              echo "- Статус: $STATE"
+            } > "$RUNNER_TEMP/monitor_summary.md"
+
+            # Перезаписываем блок мониторинга в summary (между маркерами)
+            if grep -q '<!-- MONITOR_START -->' "$SUMMARY_FILE" 2>/dev/null; then
+              # Удаляем старый блок
+              python3 - "$SUMMARY_FILE" "$RUNNER_TEMP/monitor_summary.md" <<'PY'
+          import sys, re
+          summary_path, block_path = sys.argv[1], sys.argv[2]
+          with open(summary_path, 'r', encoding='utf-8') as f:
+              text = f.read()
+          with open(block_path, 'r', encoding='utf-8') as f:
+              block = f.read()
+          pattern = re.compile(r'<!-- MONITOR_START -->.*?<!-- MONITOR_END -->', re.S)
+          new = pattern.sub(
+              '<!-- MONITOR_START -->\n' + block + '\n<!-- MONITOR_END -->',
+              text
+          )
+          with open(summary_path, 'w', encoding='utf-8') as f:
+              f.write(new)
+          PY
+            else
+              {
+                echo ""
+                echo "<!-- MONITOR_START -->"
+                cat "$RUNNER_TEMP/monitor_summary.md"
+                echo "<!-- MONITOR_END -->"
+              } >> "$SUMMARY_FILE"
+            fi
+          done
+
+          # Ждём завершения процесса и получаем код возврата
+          wait "$BUILD_PID" || true
+          EXIT_CODE=$(cat "$RUNNER_TEMP/unity_exit_code" 2>/dev/null || echo 1)
+
+          # Финальный статус в summary
+          FINAL_STATE=$([ "$EXIT_CODE" -eq 0 ] && echo "✅ Сборка завершена успешно" || echo "❌ Сборка упала (код $EXIT_CODE)")
+
+          if grep -q '<!-- MONITOR_START -->' "$SUMMARY_FILE" 2>/dev/null; then
+            python3 - "$SUMMARY_FILE" <<PY
+          import sys, re
+          p = sys.argv[1]
+          with open(p, 'r', encoding='utf-8') as f:
+              t = f.read()
+          t = re.sub(r'<!-- MONITOR_START -->.*?<!-- MONITOR_END -->',
+                     '''<!-- MONITOR_START -->
+          #### 📊 Итог сборки
+          - Статус: $FINAL_STATE
+          - Код выхода Unity: $EXIT_CODE
+          - Последний импорт: \`$LAST_IMPORT\`
+          - Всего строк в логе: $TOTAL_LINES
+          <!-- MONITOR_END -->''', t, flags=re.S)
+          with open(p, 'w', encoding='utf-8') as f:
+              f.write(t)
+          PY
+          fi
+
+          echo "Код выхода Unity: $EXIT_CODE"
+          exit "$EXIT_CODE"
+
+      # ---------------------------------------------------------------
+      # Копирование и загрузка APK (как раньше)
+      # ---------------------------------------------------------------
+      - name: Найти и скопировать APK
         shell: bash
         run: |
           set -euo pipefail
@@ -171,28 +284,16 @@ jobs:
           elif [ -d build ]; then
             apk="$(find build -type f -name '*.apk' -size +0c -print -quit)"
           fi
-
           if [ -z "$apk" ]; then
-            echo "::group::APK lookup diagnostics"
-            ls -la GIllaAPK 2>/dev/null || echo "GIllaAPK/ does not exist"
-            if [ -d build ]; then
-              find build -maxdepth 4 -type f -name '*.apk' -print || true
-            else
-              echo "build/ does not exist"
-            fi
-            echo "::endgroup::"
-            echo "::error title=APK not found::GillaBuild.Apk did not produce GIllaAPK/Gilla.apk and no fallback .apk was found in build/. GillaBuild logs build errors but does not exit non-zero, so check the Unity log above."
+            echo "::error title=APK не найден::GillaBuild.Apk не создал APK."
             exit 1
           fi
-
           cp -- "$apk" Gilla-Quest.apk
           test -s Gilla-Quest.apk
-          echo "APK source: $apk"
           ls -lh Gilla-Quest.apk
           sha256sum Gilla-Quest.apk
-          echo "source=$apk" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK artifact
+      - name: Загрузить APK-артефакт
         uses: actions/upload-artifact@v4
         with:
           name: Gilla-Quest-APK
@@ -200,7 +301,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach APK to GitHub Release
+      - name: Прикрепить APK к GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
