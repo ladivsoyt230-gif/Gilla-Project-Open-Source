@@ -1,0 +1,209 @@
+name: Build Gilla Quest APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "Photon region (PhotonAppSettings.asset -> FixedRegion)"
+        required: true
+        default: usw
+        type: choice
+        options:
+          - usw
+          - us
+          - eu
+          - asia
+          - jp
+          - au
+          - in
+          - ru
+          - sa
+          - kr
+      note:
+        description: "Optional note for the run summary"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-quest-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-quest-apk:
+    name: Build Quest APK (Android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          lfs: false
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ runner.os }}-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
+          restore-keys: |
+            Library-Android-${{ runner.os }}-
+
+      - name: Write run summary
+        shell: bash
+        env:
+          BUILD_NOTE: ${{ inputs.note }}
+          BUILD_REGION: ${{ inputs.region || 'usw' }}
+          BUILD_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          note_one_line="$(printf '%s' "${BUILD_NOTE:-}" | tr '\r\n' '  ')"
+          {
+            echo "### Gilla Quest APK build"
+            echo ""
+            echo "- Ref: \`$BUILD_REF\`"
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Photon region: \`$BUILD_REGION\`"
+            if test -n "$note_one_line"; then
+              echo "- Note: $note_one_line"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate required secrets
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
+          PHOTON_VOICE_APP_ID: ${{ secrets.PHOTON_VOICE_APP_ID }}
+          PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
+        run: |
+          set -euo pipefail
+          missing=0
+          check_required() {
+            local name="$1"
+            local value="$2"
+            local compact
+            compact="$(printf '%s' "$value" | tr -d '[:space:]')"
+            if ! test -n "$compact"; then
+              echo "::error title=Missing GitHub secret::${name} is empty. Add it under Settings -> Secrets and variables -> Actions -> New repository secret."
+              missing=1
+            fi
+          }
+
+          check_required UNITY_LICENSE "${UNITY_LICENSE:-}"
+          check_required UNITY_EMAIL "${UNITY_EMAIL:-}"
+          check_required UNITY_PASSWORD "${UNITY_PASSWORD:-}"
+          check_required PHOTON_FUSION_APP_ID "${PHOTON_FUSION_APP_ID:-}"
+          check_required PLAYFAB_TITLE_ID "${PLAYFAB_TITLE_ID:-}"
+
+          voice_compact="$(printf '%s' "${PHOTON_VOICE_APP_ID:-}" | tr -d '[:space:]')"
+          if ! test -n "$voice_compact"; then
+            echo "::warning title=PHOTON_VOICE_APP_ID is empty::Leaving the Photon Voice App ID already present in Assets/Resources/PhotonAppSettings.asset unchanged."
+          fi
+
+          if [ "$missing" -ne 0 ]; then
+            echo "Required secrets are missing; see the errors above."
+            exit 1
+          fi
+
+      - name: Configure Photon and PlayFab servers
+        shell: bash
+        env:
+          PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
+          PHOTON_VOICE_APP_ID: ${{ secrets.PHOTON_VOICE_APP_ID }}
+          PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
+          PHOTON_REGION: ${{ inputs.region || 'usw' }}
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/configure_servers.py ]; then
+            echo "::error title=Missing configure script::scripts/configure_servers.py was not found in this ref. Commit it to the repository root and re-run."
+            exit 1
+          fi
+          python3 scripts/configure_servers.py --region "$PHOTON_REGION"
+
+      - name: Build Quest APK with GillaBuild.Apk
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.3.21f1
+          targetPlatform: Android
+          customImage: unityci/editor:ubuntu-6000.3.21f1-android-4.0.0
+          buildMethod: GillaBuild.Apk
+          allowDirtyBuild: true
+          # GillaBuild.Apk builds its own APK into GIllaAPK/Gilla.apk and ignores
+          # GameCI's buildName/androidVersionCode/androidExportType. "None" also
+          # stops unity-builder from running `git fetch --unshallow` on our
+          # fetch-depth: 1 checkout (the default "Semantic" scheme does that).
+          versioning: None
+
+      - name: Locate and copy APK
+        id: locate_apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=""
+          if [ -s "GIllaAPK/Gilla.apk" ]; then
+            apk="GIllaAPK/Gilla.apk"
+          elif [ -d build ]; then
+            apk="$(find build -type f -name '*.apk' -size +0c -print -quit)"
+          fi
+
+          if [ -z "$apk" ]; then
+            echo "::group::APK lookup diagnostics"
+            ls -la GIllaAPK 2>/dev/null || echo "GIllaAPK/ does not exist"
+            if [ -d build ]; then
+              find build -maxdepth 4 -type f -name '*.apk' -print || true
+            else
+              echo "build/ does not exist"
+            fi
+            echo "::endgroup::"
+            echo "::error title=APK not found::GillaBuild.Apk did not produce GIllaAPK/Gilla.apk and no fallback .apk was found in build/. GillaBuild logs build errors but does not exit non-zero, so check the Unity log above."
+            exit 1
+          fi
+
+          cp -- "$apk" Gilla-Quest.apk
+          test -s Gilla-Quest.apk
+          echo "APK source: $apk"
+          ls -lh Gilla-Quest.apk
+          sha256sum Gilla-Quest.apk
+          echo "source=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gilla-Quest-APK
+          path: Gilla-Quest.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Gilla-Quest.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
