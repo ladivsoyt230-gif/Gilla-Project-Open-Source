@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "probe | segments | list | info | prepare"
+        description: "probe | segments | list | info | diagnose | cloudscript | title-data | prepare"
         required: true
         default: "probe"
         type: string
@@ -22,6 +22,16 @@ on:
         description: "What prepare gives: all | roles | none"
         required: false
         default: "all"
+        type: string
+      coins:
+        description: "prepare (grant=all): coins to add"
+        required: false
+        default: "10000000"
+        type: string
+      bolts:
+        description: "prepare (grant=all): bolts to add"
+        required: false
+        default: "10000000"
         type: string
 
 permissions:
@@ -53,6 +63,8 @@ jobs:
           PLAYER_ID: ${{ inputs.player_id }}
           DISPLAY_NAME: ${{ inputs.display_name }}
           GRANT: ${{ inputs.grant }}
+          COINS: ${{ inputs.coins }}
+          BOLTS: ${{ inputs.bolts }}
         run: |
           set -euo pipefail
           if [ -z "${PLAYFAB_TITLE_ID:-}" ] || [ -z "${PLAYFAB_SECRET_KEY:-}" ]; then
@@ -61,12 +73,12 @@ jobs:
           fi
           args=("$ACTION")
           case "$ACTION" in
-            info|prepare)
+            info|prepare|diagnose)
               if [ -z "$PLAYER_ID" ]; then echo "::error title=player_id required::Give the PlayFab ID"; exit 1; fi
               args+=(--player-id "$PLAYER_ID")
               ;;
           esac
           if [ "$ACTION" = "prepare" ]; then
-            args+=(--display-name "$DISPLAY_NAME" --roles "owner,dev,admin,moderator" --grant "${GRANT:-all}")
+            args+=(--display-name "$DISPLAY_NAME" --roles "owner,dev,admin,moderator" --grant "${GRANT:-all}" --coins "${COINS:-10000000}" --bolts "${BOLTS:-10000000}")
           fi
           python3 scripts/playfab_player_tool.py "${args[@]}"
