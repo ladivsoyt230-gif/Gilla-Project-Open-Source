@@ -20,6 +20,7 @@ The secret key is sent only to https://<title>.playfabapi.com. It is never print
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -268,6 +269,50 @@ def cmd_prepare(t, player_id, name, roles, grant, coins, bolts):
     return rc
 
 
+def cmd_cloudscript(t):
+    """Shows the published CloudScript (Legacy) version/revision and key facts about its code."""
+    st, ans = t.admin("/Admin/GetCloudScriptVersions", {})
+    ok, d = show("Admin/GetCloudScriptVersions", st, ans)
+    if not ok:
+        return 1
+    versions = (d or {}).get("Versions") or []
+    print("   versions (Version, PublishedRevision, LatestRevision):",
+          [(v.get("Version"), v.get("PublishedRevision"), v.get("LatestRevision")) for v in versions])
+    pick = None
+    for v in versions:
+        if v.get("PublishedRevision"):
+            pick = v
+    if pick is None and versions:
+        pick = versions[-1]
+    if pick is None:
+        print("   no CloudScript versions at all")
+        return 0
+    ver = pick.get("Version")
+    rev = pick.get("PublishedRevision") or pick.get("LatestRevision")
+    st, ans = t.admin("/Admin/GetCloudScriptRevision", {"Version": ver, "Revision": rev})
+    ok, d = show("Admin/GetCloudScriptRevision v%s r%s" % (ver, rev), st, ans)
+    if not ok:
+        return 1
+    print("   Version=%s Revision=%s IsPublished=%s CreatedAt=%s" % (
+        d.get("Version"), d.get("Revision"), d.get("IsPublished"), d.get("CreatedAt")))
+    for f in d.get("Files") or []:
+        name = f.get("Filename")
+        body = f.get("FileContents") or ""
+        print("   file: %s | bytes: %d | lines: %d" % (name, len(body), body.count("\n") + 1))
+        for needle in ("GillaStaff", "Gilla.LastPlayers", "YOUR_PLAYFAB_ID", "handlers.Publish", "handlers.Economy", "upper(currentPlayerId)"):
+            print("     has %-24s %s" % (needle, needle in body))
+        m = re.search(r"var\s+STAFF\s*=\s*\{.*?\};", body, re.S)
+        if m:
+            print("   STAFF block:\n" + m.group(0)[:900])
+        m = re.search(r"var\s+ROLE_NAMES\s*=.*", body)
+        if m:
+            print("   ROLE_NAMES:", m.group(0)[:200])
+        for i, ln in enumerate(body.splitlines()):
+            if "GillaStaff" in ln or "STAFF_KEY" in ln:
+                print("     L%d: %s" % (i + 1, ln.strip()[:220]))
+    return 0
+
+
 def cmd_title_data(t):
     st, ans = t.admin("/Admin/GetTitleInternalData", {})
     ok, d = show("Admin/GetTitleInternalData", st, ans)
@@ -319,6 +364,7 @@ def main():
     p = sub.add_parser("info")
     p.add_argument("--player-id", required=True)
     sub.add_parser("title-data")
+    sub.add_parser("cloudscript")
     sub.add_parser("test-inventory")
     p = sub.add_parser("prepare")
     p.add_argument("--player-id", required=True)
@@ -345,6 +391,8 @@ def main():
         return cmd_info(t, a.player_id.strip())
     if a.cmd == "title-data":
         return cmd_title_data(t)
+    if a.cmd == "cloudscript":
+        return cmd_cloudscript(t)
     if a.cmd == "test-inventory":
         return cmd_test_inventory(t)
     if a.cmd == "prepare":
