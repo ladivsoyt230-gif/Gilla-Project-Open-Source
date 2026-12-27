@@ -31,13 +31,13 @@ jobs:
     timeout-minutes: 240
 
     steps:
-      - name: Checkout repository
+      - name: Стартуем!
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
           lfs: false
 
-      - name: Free disk space
+      - name: Ща диск почищу от говна
         uses: jlumbroso/free-disk-space@main
         with:
           android: true
@@ -47,7 +47,7 @@ jobs:
           docker-images: false
           swap-storage: false
 
-      - name: Cache Unity Library
+      - name: Занимаюсь херней
         uses: actions/cache@v4
         with:
           path: Library
@@ -73,7 +73,7 @@ jobs:
             if test -n "$note_one_line"; then echo "- Note: $note_one_line"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Validate required secrets
+      - name: Ворую пароли
         shell: bash
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -98,7 +98,7 @@ jobs:
           check PLAYFAB_TITLE_ID "${PLAYFAB_TITLE_ID:-}"
           if [ "$missing" -ne 0 ]; then exit 1; fi
 
-      - name: Configure Photon and PlayFab servers
+      - name: Настраиваю сервера на картошке
         shell: bash
         env:
           PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
@@ -109,7 +109,7 @@ jobs:
           set -euo pipefail
           python3 scripts/configure_servers.py --region "$PHOTON_REGION"
 
-      - name: Build Quest APK with GillaBuild.Apk
+      - name: Делаю игру
         uses: game-ci/unity-builder@v4
         timeout-minutes: 180
         env:
@@ -125,7 +125,7 @@ jobs:
           versioning: None
           customParameters: -job-worker-count 1
 
-      - name: Locate and copy APK
+      - name: Ищу игру
         id: locate_apk
         shell: bash
         run: |
@@ -157,7 +157,7 @@ jobs:
           sha256sum Gilla-Quest.apk
           echo "source=$apk" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK artifact
+      - name: Держи игру
         uses: actions/upload-artifact@v4
         with:
           name: Gilla-Quest-APK
@@ -165,7 +165,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach APK to GitHub Release
+      - name: Скажи спасибо братан
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
