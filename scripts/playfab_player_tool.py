@@ -249,13 +249,20 @@ def cmd_prepare(t, player_id, name, roles, grant, coins, bolts):
         print("   granting %d catalog items..." % len(items))
         okc = 0
         fails = {}
+        blocked = None
         for iid in items:
             ok, why = _add_inventory(t, ent, iid, 1)
             if ok:
                 okc += 1
             else:
                 fails.setdefault(why, []).append(iid)
+                low = why.lower()
+                if any(k in low for k in ("not enabled", "catalog", "billing", "payment instrument", "api usage limits")):
+                    blocked = why
+                    break
         print("   items ok: %d / %d" % (okc, len(items)))
+        if blocked:
+            print("   STOPPED early: this title's economy can't take items: %s" % blocked)
         for why, ids in list(fails.items())[:6]:
             print("   fail:", why, "->", ", ".join(ids[:8]), ("(+%d)" % (len(ids) - 8)) if len(ids) > 8 else "")
         if okc < len(items):
@@ -319,6 +326,73 @@ def cmd_title_data(t):
     return 0 if ok else 1
 
 
+def cmd_diagnose(t, player_id):
+    """One-shot check: CloudScript revision, GillaStaff roles, name, bans, Shown and economy state."""
+    print("== diagnose", player_id)
+    st, ans = t.admin("/Admin/GetCloudScriptVersions", {})
+    ok, d = show("Admin/GetCloudScriptVersions", st, ans)
+    if ok:
+        for v in (d or {}).get("Versions") or []:
+            print("   cloudscript Version=%s PublishedRevision=%s LatestRevision=%s" % (
+                v.get("Version"), v.get("PublishedRevision"), v.get("LatestRevision")))
+
+    st, ans = t.admin("/Admin/GetTitleInternalData", {})
+    ok, d = show("Admin/GetTitleInternalData", st, ans)
+    if ok:
+        data = (d or {}).get("Data") or {}
+        for k in sorted(data):
+            if k == "GillaStaff" or k.startswith("Gilla."):
+                print("   title data %s = %s" % (k, str(data[k])[:600]))
+        try:
+            staff = json.loads(data.get("GillaStaff") or "{}")
+            if not isinstance(staff, dict):
+                staff = {}
+        except Exception:
+            staff = {}
+        roles = []
+        for role in ("owner", "dev", "admin", "moderator"):
+            ids = [str(x).upper() for x in (staff.get(role) or [])]
+            if player_id.upper() in ids:
+                roles.append(role)
+        print("   roles for %s in GillaStaff: %s" % (player_id, ", ".join(roles) or "NONE"))
+        print("   GillaStaff JSON: %s" % json.dumps(staff)[:700])
+
+    st, ans = t.admin("/Admin/GetUserAccountInfo", {"PlayFabId": player_id})
+    ok, info = show("Admin/GetUserAccountInfo", st, ans)
+    tp = {}
+    if ok:
+        ti = ((info or {}).get("UserInfo") or {}).get("TitleInfo") or {}
+        tp = ti.get("TitlePlayerAccount") or {}
+        print("   displayName=%r created=%s firstLogin=%s lastLogin=%s bannedFlag=%s" % (
+            ti.get("DisplayName"), ti.get("Created"), ti.get("FirstLogin"),
+            ti.get("LastLogin"), ti.get("isBanned")))
+        print("   title player entity: Id=%s Type=%s" % (tp.get("Id"), tp.get("Type")))
+
+    st, ans = t.admin("/Admin/GetUserBans", {"PlayFabId": player_id})
+    ok, d = show("Admin/GetUserBans", st, ans)
+    if ok:
+        bans = (d or {}).get("BanData") or []
+        print("   bans: %d" % len(bans))
+        for b in bans[:5]:
+            print("    ", b.get("BanId"), "Active=%s" % b.get("Active"), "Created=%s" % b.get("Created"),
+                  "Expires=%s" % b.get("Expires"), "Reason=%r" % b.get("Reason"))
+
+    st, ans = t.admin("/Admin/GetUserReadOnlyData", {"PlayFabId": player_id, "Keys": ["Shown"]})
+    ok, d = show("Admin/GetUserReadOnlyData Shown", st, ans)
+    if ok:
+        print("   Shown =", str(((d or {}).get("Data") or {}).get("Shown"))[:900])
+
+    st, ans = t.admin("/Admin/GetUserInventory", {"PlayFabId": player_id})
+    show("Economy legacy Admin/GetUserInventory", st, ans)
+    st, ans = t.entity("/Catalog/GetCatalogConfig", {})
+    show("Economy v2 Catalog/GetCatalogConfig", st, ans)
+    if tp.get("Id"):
+        ent = {"Id": tp["Id"], "Type": tp.get("Type") or "title_player_account"}
+        st, ans = t.entity("/Inventory/GetInventoryItems", {"Entity": ent, "Count": 50})
+        show("Economy v2 Inventory/GetInventoryItems", st, ans)
+    return 0
+
+
 def cmd_test_inventory(t):
     """Creates a throwaway test player and tries to add items to it (does the title allow Inventory v2?)."""
     st, ans = t.admin("/Server/LoginWithServerCustomId", {"ServerCustomId": "gilla-admin-test-player", "CreateAccount": True})
@@ -363,6 +437,8 @@ def main():
     p.add_argument("--limit", type=int, default=200)
     p = sub.add_parser("info")
     p.add_argument("--player-id", required=True)
+    p = sub.add_parser("diagnose")
+    p.add_argument("--player-id", required=True)
     sub.add_parser("title-data")
     sub.add_parser("cloudscript")
     sub.add_parser("test-inventory")
@@ -371,8 +447,8 @@ def main():
     p.add_argument("--display-name", default="Ladivso")
     p.add_argument("--roles", default="owner,dev,admin,moderator")
     p.add_argument("--grant", default="all", choices=["all", "roles", "none"])
-    p.add_argument("--coins", type=int, default=1000000)
-    p.add_argument("--bolts", type=int, default=1000000)
+    p.add_argument("--coins", type=int, default=10000000)
+    p.add_argument("--bolts", type=int, default=10000000)
 
     a = ap.parse_args()
     title = a.title_id.strip()
@@ -389,6 +465,8 @@ def main():
         return cmd_list(t, a.segment, a.limit)
     if a.cmd == "info":
         return cmd_info(t, a.player_id.strip())
+    if a.cmd == "diagnose":
+        return cmd_diagnose(t, a.player_id.strip())
     if a.cmd == "title-data":
         return cmd_title_data(t)
     if a.cmd == "cloudscript":
