@@ -21,8 +21,9 @@ using UnityEngine;
 
 public static class GillaGoreBudget
 {
-    public const float PieceLife = 18f;   // s a loose piece lies about at most
-    public const float ShardLife = 15f;   // s a shard does
+    public const float PieceLife = 28f;   // s a loose piece lies about at most
+    public const float ShardLife = 22f;   // s a shard does
+    public const float PlayerSafeRadius = 3.5f;   // nothing near a player is cleaned up
     public const int NewestFast = 6;      // the newest pieces with continuous collisions
     public const int PieceSolver = 6;     // a loose piece's solver iterations
     public const int PieceVelocitySolver = 1;
@@ -37,7 +38,7 @@ public static class GillaGoreBudget
 
     public static int MostPieces
     {
-        get { return Quest ? 20 : 24; }
+        get { return Quest ? 28 : 32; }
     }
 
     public static int MostShards
@@ -47,7 +48,38 @@ public static class GillaGoreBudget
 
     public static int MostBodies
     {
-        get { return Quest ? 4 : 6; }
+        get { return Quest ? 6 : 8; }
+    }
+
+    // True while `at` (or a body's world box) is close enough to any player that removing it would be noticed.
+    public static bool NearAnyPlayer(Vector3 at, float radius = PlayerSafeRadius)
+    {
+        float r2 = radius * radius;
+        List<NetworkApe> apes = NetworkApe.All;
+        for (int i = 0; i < apes.Count; i++)
+        {
+            NetworkApe a = apes[i];
+            if (a != null && a.head != null && (a.head.position - at).sqrMagnitude <= r2) return true;
+        }
+        MonsterPlayer monster = MonsterPlayer.Local;
+        if (monster != null && monster.head != null && (monster.head.position - at).sqrMagnitude <= r2) return true;
+        Camera cam = Camera.main;
+        return cam != null && (cam.transform.position - at).sqrMagnitude <= r2;
+    }
+
+    public static bool NearAnyPlayer(Bounds box, float radius = PlayerSafeRadius)
+    {
+        float r2 = radius * radius;
+        List<NetworkApe> apes = NetworkApe.All;
+        for (int i = 0; i < apes.Count; i++)
+        {
+            NetworkApe a = apes[i];
+            if (a != null && a.head != null && box.SqrDistance(a.head.position) <= r2) return true;
+        }
+        MonsterPlayer monster = MonsterPlayer.Local;
+        if (monster != null && monster.head != null && box.SqrDistance(monster.head.position) <= r2) return true;
+        Camera cam = Camera.main;
+        return cam != null && box.SqrDistance(cam.transform.position) <= r2;
     }
 
     // How many it's put away (for tests and signs).
@@ -220,6 +252,10 @@ public static class GillaGoreBudget
             if (p == null || p.HeldNow || Still(p))
             {
                 continue;
+            }
+            if (NearAnyPlayer(p.transform.position))
+            {
+                continue;   // keep what the player can still see next to them
             }
             list[i] = null;
             Object.Destroy(p.gameObject);

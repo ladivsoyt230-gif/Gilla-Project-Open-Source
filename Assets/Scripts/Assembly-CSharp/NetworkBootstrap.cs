@@ -618,6 +618,30 @@ public partial class NetworkBootstrap : MonoBehaviour
         Kind = kind;
         string kindCode = KindCode(kind);
         string prefix = Prefix;
+        // Shard selection: a room code always picks the same app id on every headset, so join-by-code works.
+        // A public join (no code) starts on the shard picked by the player, and Fusion's matchmaking then joins
+        // an existing room there or creates one with a code hashing to that shard. A full shard (20 CCU on a
+        // free app id) retries on the next shard via fullTries.
+        int shard;
+        Func<string> publicName = null;
+        if (goingPublic)
+        {
+            int shardCount = Mathf.Max(1, GillaFusionShards.Count);
+            shard = (GillaFusionShards.ShardFor("player:" + PlayerId) + fullTries) % shardCount;
+            publicName = () =>
+            {
+                for (int tries = 0; tries < 500; tries++)
+                {
+                    string c = NewPublicCode();
+                    if (GillaFusionShards.ShardFor(prefix + c) == shard) return prefix + c;
+                }
+                return prefix + NewPublicCode();
+            };
+        }
+        else
+        {
+            shard = GillaFusionShards.ShardFor(prefix + code);
+        }
         bool voiced = false;
         string failure = null;
         StartGameResult result = null;
@@ -644,7 +668,7 @@ public partial class NetworkBootstrap : MonoBehaviour
                 if (this == null) return;
                 auth = TicketAuth(fresh);
             }
-            GameObject runnerObject = new GameObject("Runner " + prefix + code);
+            GameObject runnerObject = new GameObject("Runner " + prefix + (goingPublic ? "public" : code));
             runnerObject.transform.SetParent(transform, false);
             mineRunner = runnerObject.AddComponent<NetworkRunner>();
             runner = mineRunner;
@@ -666,7 +690,7 @@ public partial class NetworkBootstrap : MonoBehaviour
             {
                 GameMode = GameMode.Shared,
                 SessionName = goingPublic ? null : prefix + code,
-                SessionNameGenerator = goingPublic ? new Func<string>(() => prefix + NewPublicCode()) : null,
+                SessionNameGenerator = publicName,
                 CustomLobbyName = LobbyName(kind),
                 SessionProperties = properties,
                 MatchmakingMode = new Fusion.Photon.Realtime.MatchmakingMode?((Fusion.Photon.Realtime.MatchmakingMode)0),
@@ -681,10 +705,8 @@ public partial class NetworkBootstrap : MonoBehaviour
             {
                 args.EnableClientSessionCreation = false;
             }
-            if (TestAppSettings != null)
-            {
-                args.CustomPhotonAppSettings = TestAppSettings;
-            }
+            GillaFusionShards.ApplyVoice(shard);
+            args.CustomPhotonAppSettings = TestAppSettings != null ? TestAppSettings : GillaFusionShards.SettingsFor(shard);
             if (TestStartWait > 0)
             {
                 await Task.Delay(TestStartWait);

@@ -9,7 +9,11 @@
 // attribution and acknowledge the original work.
 ```
 
-## Developer
+## Grilla fork
+
+**Project made by Ladivso.** This fork uses the Grilla name, `com.playgrilla.now` package id and Grilla/Ladivso loading-screen branding. The original attribution below is kept as required.
+
+## Original developer
 
 **Tdiz** ([GitHub](https://github.com/Tdiz-1)) restored Gilla build 481502 (v70) into a working Unity project and did the development, optimization and implementation work in it, including:
 

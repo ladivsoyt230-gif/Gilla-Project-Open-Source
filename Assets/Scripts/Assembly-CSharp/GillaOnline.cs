@@ -177,12 +177,7 @@ public partial class GillaOnline : MonoBehaviour
 
     private IEnumerator Look(NetworkRunner runner)
     {
-        string refused = null;
-        int lobbies = 0;
-        int lobbyCount = 0;
-        int appStats = 0;
-        Photon.Realtime.LoadBalancingClient c = null; /* ? */
-
+        int shards = Mathf.Max(1, GillaFusionShards.Count);
         looking = true;
         lastLook = Time.unscaledTime;
         float began = Time.realtimeSinceStartup;
@@ -199,155 +194,169 @@ public partial class GillaOnline : MonoBehaviour
             auth = NetworkBootstrap.TicketAuth(ticket);
         }
 
-        FusionAppSettings config = PhotonAppSettings.Global.AppSettings.GetCopy();
-        Photon.Realtime.AppSettings settings = ToRealtimeSettings(config); /* ? */
-        c = new Photon.Realtime.LoadBalancingClient(settings.Protocol); /* ? */
-        client = c;
-        c.AuthValues = ToRealtimeAuth(auth); /* ? */
-        refused = null;
-        appStats = -1;
-        lobbies = -1;
-        lobbyCount = 0;
-        c.OpResponseReceived += (OperationResponse response) =>
+        int total = 0;
+        bool any = false;
+        int totalLobbies = 0;
+        int totalLobbyCount = 0;
+        int appStatsSum = 0;
+        bool anyApp = false;
+        float onMasterSum = 0f;
+        int masters = 0;
+        string fail = null;
+        for (int shard = 0; shard < shards; shard++)
         {
-            if (response.OperationCode == 221)
+            float shardBegan = Time.realtimeSinceStartup;
+            FusionAppSettings config = GillaFusionShards.SettingsFor(shard);
+            Photon.Realtime.AppSettings settings = ToRealtimeSettings(config); /* ? */
+            Photon.Realtime.LoadBalancingClient c = new Photon.Realtime.LoadBalancingClient(settings.Protocol); /* ? */
+            client = c;
+            c.AuthValues = ToRealtimeAuth(auth); /* ? */
+            string refused = null;
+            int lobbies = -1;
+            int lobbyCount = 0;
+            int appStats = -1;
+            c.OpResponseReceived += (OperationResponse response) =>
             {
-                if (response.ReturnCode != 0)
+                if (response.OperationCode == 221)
                 {
-                    refused = response.ReturnCode.ToString() + " " + response.DebugMessage;
-                    return;
-                }
-                int[] counts = response[229] as int[];
-                if (counts == null)
-                {
-                    lobbies = 0;
-                }
-                else
-                {
-                    int sum = 0;
-                    for (int i = 0; i < counts.Length; i++)
+                    if (response.ReturnCode != 0)
                     {
-                        sum += counts[i];
+                        refused = response.ReturnCode.ToString() + " " + response.DebugMessage;
+                        return;
                     }
-                    lobbies = sum;
-                    lobbyCount = counts.Length;
+                    int[] counts = response[229] as int[];
+                    if (counts == null)
+                    {
+                        lobbies = 0;
+                    }
+                    else
+                    {
+                        int sum = 0;
+                        for (int i = 0; i < counts.Length; i++)
+                        {
+                            sum += counts[i];
+                        }
+                        lobbies = sum;
+                        lobbyCount = counts.Length;
+                    }
+                }
+            };
+            c.EventReceived += (EventData e) =>
+            {
+                if (e.Code == 226)
+                {
+                    appStats = c.PlayersInRoomsCount;
+                }
+            };
+            if (!c.ConnectUsingSettings(settings))
+            {
+                if (client == c) client = null;
+                if (fail == null) fail = "shard " + shard + ": couldn't start a connection";
+                continue;
+            }
+
+            float until = Time.realtimeSinceStartup + 10f;
+            float onMaster = -1f;
+            bool asked = false;
+            float onMasterAt = -1f;
+            while (lobbies < 0 && Time.realtimeSinceStartup < until && c.State != Photon.Realtime.ClientState.Disconnected)
+            {
+                c.Service();
+                if (!asked && c.State == Photon.Realtime.ClientState.ConnectedToMasterServer)
+                {
+                    onMasterAt = Time.realtimeSinceStartup - shardBegan;
+                    asked = c.LoadBalancingPeer.SendOperation(221, new Dictionary<byte, object>(), SendOptions.SendReliable); /* ? */
+                }
+                if (refused != null && appStats >= 0)
+                {
+                    break;
+                }
+                yield return null;
+            }
+            if (onMasterAt >= 0f)
+            {
+                onMaster = onMasterAt;
+            }
+
+            Photon.Realtime.DisconnectCause cause = c.DisconnectedCause;
+            if (c.State != Photon.Realtime.ClientState.Disconnected)
+            {
+                c.Disconnect();
+            }
+            float bye = Time.realtimeSinceStartup + 2f;
+            while (c.State != Photon.Realtime.ClientState.Disconnected && Time.realtimeSinceStartup < bye)
+            {
+                c.Service();
+                yield return null;
+            }
+            // Realtime 4's LoadBalancingClient has no Handler; no ConnectionHandler is created for a manually serviced client.
+            c.LoadBalancingPeer.StopThread(); /* ? */
+            if (client == c) client = null;
+
+            int got = lobbies >= 0 ? lobbies : appStats;
+            if (got >= 0)
+            {
+                total += got;
+                any = true;
+                if (lobbies >= 0)
+                {
+                    totalLobbies += lobbies;
+                    totalLobbyCount += lobbyCount;
+                }
+                if (appStats >= 0)
+                {
+                    appStatsSum += appStats;
+                    anyApp = true;
+                }
+                if (onMaster >= 0f)
+                {
+                    onMasterSum += onMaster;
+                    masters++;
                 }
             }
-        };
-        c.EventReceived += (EventData e) =>
-        {
-            if (e.Code == 226)
+            else if (fail == null)
             {
-                appStats = c.PlayersInRoomsCount;
+                string why = refused != null ? "lobby stats refused: " + refused
+                    : (!asked ? "never on the master server: " + cause.ToString() : "no count in time");
+                fail = "shard " + shard + ": " + why;
             }
-        };
-        if (!c.ConnectUsingSettings(settings))
+        }
+
+        if (!any)
         {
-            client = null;
-            Finish("couldn't start a connection");
+            Finish("no count across " + shards + " app id(s)" + (fail != null ? " (" + fail + ")" : ""));
             yield break;
         }
 
-        float until = Time.realtimeSinceStartup + 15f;
-        float onMaster = -1f;
-        bool asked = false;
-
-        while (lobbies < 0 && Time.realtimeSinceStartup < until && c.State != Photon.Realtime.ClientState.Disconnected)
-        {
-            c.Service();
-            if (!asked && c.State == Photon.Realtime.ClientState.ConnectedToMasterServer)
-            {
-                onMaster = Time.realtimeSinceStartup - began;
-                asked = c.LoadBalancingPeer.SendOperation(221, new Dictionary<byte, object>(), SendOptions.SendReliable); /* ? */
-            }
-            if (refused != null && appStats >= 0)
-            {
-                break;
-            }
-            yield return null;
-        }
-
-        Photon.Realtime.DisconnectCause cause = c.DisconnectedCause;
-        if (c.State != Photon.Realtime.ClientState.Disconnected)
-        {
-            c.Disconnect();
-        }
-        float bye = Time.realtimeSinceStartup + 3f;
-
-        while (c.State != Photon.Realtime.ClientState.Disconnected && Time.realtimeSinceStartup < bye)
-        {
-            c.Service();
-            yield return null;
-        }
-
-        // Realtime 4's LoadBalancingClient has no Handler; no ConnectionHandler is created for a manually serviced client.
-        c.LoadBalancingPeer.StopThread(); /* ? */
-        client = null;
-
-        int count = lobbies;
-        if (count >= 0 || (count = appStats) >= 0)
-        {
-            lastCount = count;
-            lastCountAt = Time.unscaledTime;
-        }
+        lastCount = total;
+        lastCountAt = Time.unscaledTime;
 
         string timing = string.Format("{0:0.0} s", Time.realtimeSinceStartup - began);
-        string masterPart = "";
-        if (0f <= onMaster)
+        if (masters > 0)
         {
-            masterPart = string.Format(", on the master server at {0:0.0} s", onMaster);
+            timing += string.Format(", on the master server at {0:0.0} s avg", onMasterSum / masters);
         }
-        timing = timing + masterPart;
-
-        if (count < 0)
-        {
-            string refusedPart = "";
-            if (refused != null)
-            {
-                refusedPart = "lobby stats refused: " + refused + ", ";
-            }
-            string askedPart = "asked";
-            if (!asked)
-            {
-                askedPart = "never on the master server: " + cause.ToString();
-            }
-            Finish(string.Concat(new string[] { "no count (", refusedPart, askedPart, ", ", timing, ")" }));
-            yield break;
-        }
-
         string note;
         if (runner != null && runner.IsRunning && runner.IsSharedModeMasterClient && runner.SessionInfo != null
-            && NetworkBootstrap.Instance /* ? */ != null && BootRunner(NetworkBootstrap.Instance) /* ? */ == runner)
+            && NetworkBootstrap.Instance != null && BootRunner(NetworkBootstrap.Instance) == runner)
         {
-            if (Told(runner) == count)
+            if (Told(runner) == total)
             {
                 note = ", as the room was told already";
             }
             else
             {
-                note = Tell(runner, count) ? "" : ", not told: no way to the room's Photon client";
+                note = Tell(runner, total) ? "" : ", not told: no way to the room's Photon client";
             }
         }
         else
         {
             note = ", not told: the room's been left or has a new master";
         }
-
-        string lobbyText;
-        if (lobbies < 0)
-        {
-            lobbyText = refused != null ? refused : "none";
-        }
-        else
-        {
-            lobbyText = lobbies.ToString() + " in " + lobbyCount.ToString() + " lobbies";
-        }
-        string appText = "none yet";
-        if (appStats >= 0)
-        {
-            appText = appStats.ToString();
-        }
-        Finish(string.Format("{0} in rooms (lobby stats: {1}, app stats: {2}; {3}){4}", new object[] { count, lobbyText, appText, timing, note }));
+        string lobbyText = totalLobbies + " in " + totalLobbyCount + " lobbies";
+        string appText = anyApp ? appStatsSum.ToString() : "none yet";
+        Finish(string.Format("{0} in rooms across {1} app id(s) (lobby stats: {2}, app stats: {3}; {4}){5}",
+            total, shards, lobbyText, appText, timing, note));
     }
 
     private static bool Tell(NetworkRunner runner, int count)

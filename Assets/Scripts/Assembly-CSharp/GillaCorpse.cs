@@ -30,7 +30,7 @@ public partial class GillaCorpse : MonoBehaviour
     private const int PartOnly = 15;
     public static readonly List<GillaCorpse> All = new List<GillaCorpse>();
     public static float OutOfHunt = 45f;
-    public static float AfterHunt = 20f;
+    public static float AfterHunt = 45f;
     private float goneAt = float.PositiveInfinity;
     private readonly Transform[] parts = new Transform[4];
     private readonly bool[] off = new bool[4];

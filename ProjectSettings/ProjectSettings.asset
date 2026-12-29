@@ -12,8 +12,8 @@ PlayerSettings:
   targetDevice: 2
   useOnDemandResources: 0
   accelerometerFrequency: 60
-  companyName: Tdiz
-  productName: Claude Plan
+  companyName: Ladivso
+  productName: Grilla
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.12156863, g: 0.12156863, b: 0.1254902, a: 1}
@@ -170,8 +170,8 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
-    Android: com.playzilla.zilla
-    Standalone: com.playgilla.gilla
+    Android: com.playgrilla.now
+    Standalone: com.playgrilla.now
   buildNumber:
     Standalone: 0
     VisionOS: 0

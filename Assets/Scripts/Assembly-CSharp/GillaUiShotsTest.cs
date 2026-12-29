@@ -7,7 +7,7 @@
 
 #if UNITY_EDITOR
 // Editor-only test (never in a build): in Play mode (offline, muted), saves what the in-game screens draw as PNGs, so
-// they can be checked against the real game's screenshots: the GillaOS computer (every tab), the What's New board
+// they can be checked against the real game's screenshots: the GrillaOS computer (every tab), the What's New board
 // (every page), GillaCAM (on its stand, and switched on), and any other screen drawn into a texture (the teleport
 // menu, the level and quest boards). Started by GillaUiShots.Run (Assets/Editor/Xmas). Nothing is changed or saved.
 using System.Collections;

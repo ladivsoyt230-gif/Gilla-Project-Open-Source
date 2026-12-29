@@ -8,23 +8,21 @@
 -->
 ![Gilla Open Source banner](docs/gilla-banner.png)
 
-# Gilla Project Open Source
+# Grilla
 
-🎄 **V82 (build 487427): Gilla's Christmas Update**
+**Project made by Ladivso.**
 
-I'm **Tdiz**. I decrypted **Gilla build 481502 (v70)** and turned it into a fully working Unity project. This branch, **V82**, brings it up to Gilla's first Christmas update, **build 487427**. The v70 project is still on the [V70 branch](https://github.com/Tdiz-1/Gilla-Project-Open-Source/tree/V70).
+Grilla is a fan-made Quest build based on the Gilla Open Source V82 project (Unity 6000.3.21f1, Android/Quest). The original project was restored by Tdiz and contributors; see [CREDITS.md](CREDITS.md) and the attribution headers in the scripts.
 
-⭐ **If you like it, please star this repository and [follow me on GitHub](https://github.com/Tdiz-1).** I'll keep it updated as new versions of Gilla come out, and starring is how you'll see the updates.
-
-- **Download the Quest APK** from the [V82 release](https://github.com/Tdiz-1/Gilla-Project-Open-Source/releases/tag/v82-487427).
-- **Found a bug?** Report it as an [issue](https://github.com/Tdiz-1/Gilla-Project-Open-Source/issues). I'll look into it and fix what I can.
-- **Showing it off?** If anyone asks for the project, send them this link: https://github.com/Tdiz-1/Gilla-Project-Open-Source
+- **Source:** [ladivsoyt230-gif/Gilla-Project-Open-Source](https://github.com/ladivsoyt230-gif/Gilla-Project-Open-Source)
+- **Builds:** GitHub Actions workflow `Build Gilla Quest APK` in this fork.
+- **Package name:** `com.playgrilla.now`
 
 ## Read this first
 
-**This isn't 1:1 with the real game yet, and it's still being worked on.**
+**Grilla is a fan-made build; visuals and lighting aim to match the original game 1:1.**
 
-- **Lighting:** the Christmas update's lighting is 1:1, but only in **Play mode**. In Unity's Scene view it can look wrong or bad. Press **Play** to see the real lighting.
+- **Lighting:** the Christmas update's lighting is applied in the built game on Quest and in **Play mode**. Unity's **Scene view** can look different until you press **Play**; that's only the editor preview, not the game.
 - **Gore:** still has some issues.
 - **Performance:** tested on Quest 3. From what we know it runs smoothly, with a small drop here and there that you'll hardly notice.
 
@@ -136,7 +134,7 @@ Out of the box the game connects to **my** servers (my Photon apps and PlayFab t
 1. Switch the build target to **Android** (**File → Build Profiles**). The project is already set up for Quest.
 2. Plug in the headset and use **Build And Run**, or **Gilla → Build Quest APK**.
 
-Just want to play? Install the APK from the [V82 release](https://github.com/Tdiz-1/Gilla-Project-Open-Source/releases/tag/v82-487427) with [SideQuest](https://sidequestvr.com/) or `adb install Gilla.apk`.
+Just want to play? Install the APK from the [V82 release](https://github.com/ladivsoyt230-gif/Gilla-Project-Open-Source/releases/tag/v82-487427) with [SideQuest](https://sidequestvr.com/) or `adb install Gilla.apk`.
 
 ## Use your own servers
 
@@ -184,9 +182,9 @@ In Economy v2, skin crates are rolled by the game and only give skins you don't 
 ## Notes
 
 - **Bakery isn't included.** It's a paid Asset Store package; only the runtime scripts the scenes need are here. The baked lighting is included and works without it; you only need your own copy of Bakery to rebake the lighting.
-- **The Christmas update's lighting is put on when the game runs**, which is why it's only 1:1 in Play mode. The Scene view shows the project's own baked lighting.
+- **The Christmas update's lighting is applied when the game runs**, both in Play mode and in the built Quest APK. Unity's Scene view shows the project's own baked lighting until you press Play.
 - A few scripts started from code in [stripesvr/Gilla-Open-Source](https://github.com/stripesvr/Gilla-Open-Source).
 - Fan-made and not affiliated with Gilla's developers.
 - Full credits, and what in this project belongs to others, are in [CREDITS.md](CREDITS.md).
 
-Made by **Tdiz**. ⭐ Star the repo and [follow me](https://github.com/Tdiz-1) for updates.
+**Project made by Ladivso.** Based on the original Gilla Open Source work by Tdiz and contributors — see [CREDITS.md](CREDITS.md).

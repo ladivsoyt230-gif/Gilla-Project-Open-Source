@@ -323,18 +323,25 @@ public partial class GillaCorpse : MonoBehaviour
     {
         if (goneAt <= Time.time && !StayPut)
         {
-            int owner = Owner;
-            int index = All.Count;
-            while (index - 1 >= 0)
+            if (GillaGoreBudget.NearAnyPlayer(WorldBox()))
             {
-                index--;
-                if (All[index] == null || All[index].Owner == owner)
-                {
-                    Gone(index);
-                }
-                if (index <= 0) break;
+                goneAt = Time.time + 3f;   // keep bodies near a player; look again shortly
             }
-            return;
+            else
+            {
+                int owner = Owner;
+                int index = All.Count;
+                while (index - 1 >= 0)
+                {
+                    index--;
+                    if (All[index] == null || All[index].Owner == owner)
+                    {
+                        Gone(index);
+                    }
+                    if (index <= 0) break;
+                }
+                return;
+            }
         }
         holdSeam *= Mathf.Exp(Time.deltaTime * -16f);
         for (int i = coming.Count - 1; i >= 0; i--)
@@ -408,7 +415,7 @@ public partial class GillaCorpse : MonoBehaviour
     {
         All = new List<GillaCorpse>();
         OutOfHunt = 45f;
-        AfterHunt = 20f;
+        AfterHunt = 45f;
         MakeMark = new ProfilerMarker("Gilla.Corpse.Make");
         CopyMark = new ProfilerMarker("Gilla.Corpse.Copy");
         RipMark = new ProfilerMarker("Gilla.Corpse.Rip");

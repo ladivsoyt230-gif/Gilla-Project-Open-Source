@@ -599,11 +599,11 @@ public class GillaLoading : MonoBehaviour
             ts.colours = Red;
             ts.shadow = new Color32(70, 0, 0, 255);
         }
-        if (title != null && title.Measure("GILLA", ts.scale) > W - 8)
+        if (title != null && title.Measure("GRILLA", ts.scale) > W - 8)
         {
             ts.scale = 2;   // Redux: the longer name has to fit the screen
         }
-        Line(title, 128, 2, "GILLA", ts);
+        Line(title, 128, 2, "GRILLA", ts);
 
         string ver = "editor";
         if (w.build > 0)
@@ -615,7 +615,7 @@ public class GillaLoading : MonoBehaviour
         {
             bool known;
             List<string> what = TamperedWords(w.codes, out known, null);
-            Line(text, 128, 32, "THIS COPY OF GILLA WAS CHANGED", new ScreenFont.Style { scale = 1, slant = 0f, bold = true, colours = Red });
+            Line(text, 128, 32, "THIS COPY OF GRILLA WAS CHANGED", new ScreenFont.Style { scale = 1, slant = 0f, bold = true, colours = Red });
             Line(text, 128, 44, Fit(what[0]), new ScreenFont.Style { scale = 1, slant = 0f, colours = Milk });
             Line(text, 128, 54, "code " + w.codes, new ScreenFont.Style { scale = 1, slant = 0f, colours = Grey });
         }

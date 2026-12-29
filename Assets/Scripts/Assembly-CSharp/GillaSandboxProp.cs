@@ -42,7 +42,7 @@ public class GillaSandboxProp : NetworkBehaviour
     // throw or a fall of seven metres or so, not a drop off a shelf
     private const float ExplodeSpeed = 12f;
     private const float ChainRadius = 3.6f;
-    private const float StillFor = 30f;         // an extra lying still this long, its spawner gone, goes
+    private const float StillFor = 60f;         // an extra lying still this long, its spawner gone, goes
     private const float HitAgain = 0.5f;
 
     [Networked] public NetworkBool Extra { get; set; }
@@ -175,7 +175,8 @@ public class GillaSandboxProp : NetworkBehaviour
         if (Mine && IsExtra && Time.time >= nextLeftCheck)
         {
             nextLeftCheck = Time.time + 2f;
-            if (SpawnerLeft() && Time.time - stillSince > StillFor && (item == null || item.Hand < 0))
+            if (SpawnerLeft() && Time.time - stillSince > StillFor && (item == null || item.Hand < 0)
+                && !GillaGoreBudget.NearAnyPlayer(Middle))
             {
                 Remove();
             }

@@ -406,6 +406,7 @@ public partial class GillaCorpse
         {
             GillaCorpse c = All[i];
             if (c == null || c.Owner != owner) continue;
+            if (GillaGoreBudget.NearAnyPlayer(c.WorldBox())) return false;
             if (c.ripping || c.GetComponent<GillaDoorCut>() != null) return false;
             for (int p = 0; p < 4; p++)
             {

@@ -104,9 +104,9 @@ public class GillaLivCamera : MonoBehaviour, ILckMonitor
     public Transform seatUp;
     [Tooltip("The touch screen's buttons, by id (Buttons).")]
     public PressKey[] keys = new PressKey[0];
-    [Tooltip("Assets/Gilla/Fonts: GillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
+    [Tooltip("Assets/Gilla/Fonts: GrillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
     public TextAsset titleFont;
-    [Tooltip("Assets/Gilla/Fonts: GillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
+    [Tooltip("Assets/Gilla/Fonts: GrillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
     public TextAsset textFont;
     [Tooltip("The video's sizes on each headset (Assets/Gilla/LIV/GillaLckQuality.asset).")]
     public LckQualityConfig quality;
@@ -3027,7 +3027,7 @@ public class GillaLivCamera : MonoBehaviour, ILckMonitor
         Label(b, label, picked ? Milk : Grey);
     }
 
-    // A key's word in the middle of its box: GillaOS's letters if they fit, the LCD's (bold) if not.
+    // A key's word in the middle of its box: GrillaOS's letters if they fit, the LCD's (bold) if not.
     private void Label(RectInt b, string word, Color32[] colours)
     {
         bool big = title != null && title.Measure(word, 1) <= b.width - 6;

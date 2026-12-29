@@ -20,9 +20,9 @@ public partial class GillaComputer : MonoBehaviour
     [Tooltip("The local player's apes to paint (first-person and mirror copies).")]
     public ApeColor[] targets;
     public PressKey[] keys;
-    [Tooltip("Assets/Gilla/Fonts: GillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
+    [Tooltip("Assets/Gilla/Fonts: GrillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
     public TextAsset titleFont;
-    [Tooltip("Assets/Gilla/Fonts: GillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
+    [Tooltip("Assets/Gilla/Fonts: GrillaOS's (PixelOperatorHB8), and everything else's (GillaLCD).")]
     public TextAsset textFont;
     public const int CodePage = 0;
     public const int ColorPage = 1;
@@ -440,7 +440,7 @@ public partial class GillaComputer : MonoBehaviour
         {
             text = Load(textFont);
         }
-        Line(title, 160, 14, "GillaOS", new ScreenFont.Style { scale = 2, slant = 0.25f, colours = Silver, shadow = Shadow }, true);
+        Line(title, 160, 14, "GrillaOS", new ScreenFont.Style { scale = 2, slant = 0.25f, colours = Silver, shadow = Shadow }, true);
         ScreenFont.Style selected = new ScreenFont.Style { bold = true, scale = 1, slant = 0f, colours = Milk };
         int y = 46;
         for (int i = 0; i < PageNames.Length; i++)

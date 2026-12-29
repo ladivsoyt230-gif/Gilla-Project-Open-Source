@@ -133,3 +133,6 @@ InitTestScene*.unity*
 
 # Videos and stills from the editor tests
 /TestRecordings/
+
+# Build-time Fusion shard ids written by scripts/configure_servers.py from GitHub secrets
+/Assets/Resources/fusion_shards.txt*

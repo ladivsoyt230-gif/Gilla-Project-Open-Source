@@ -126,6 +126,12 @@ public partial class TornPiece : MonoBehaviour
 			life = 1f;
 			return;
 		}
+		if (GillaGoreBudget.NearAnyPlayer(transform.position))
+		{
+			// don't let a part vanish right next to a player; look again shortly
+			life = 1f;
+			return;
+		}
 		Destroy(gameObject);
 	}
 

@@ -71,7 +71,9 @@ jobs:
           PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
           PLAYFAB_SECRET_KEY: ${{ secrets.PLAYFAB_SECRET_KEY }}
           PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
+          PHOTON_FUSION_APP_IDS: ${{ secrets.PHOTON_FUSION_APP_IDS }}
           PHOTON_VOICE_APP_ID: ${{ secrets.PHOTON_VOICE_APP_ID }}
+          PHOTON_VOICE_APP_IDS: ${{ secrets.PHOTON_VOICE_APP_IDS }}
         run: |
           set -euo pipefail
           export PHOTON_REGION="${PHOTON_REGION:-usw}"

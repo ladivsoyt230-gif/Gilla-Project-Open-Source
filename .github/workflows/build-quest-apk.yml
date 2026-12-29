@@ -80,6 +80,7 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
+          PHOTON_FUSION_APP_IDS: ${{ secrets.PHOTON_FUSION_APP_IDS }}
           PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
         run: |
           set -euo pipefail
@@ -94,7 +95,10 @@ jobs:
           check UNITY_LICENSE "${UNITY_LICENSE:-}"
           check UNITY_EMAIL "${UNITY_EMAIL:-}"
           check UNITY_PASSWORD "${UNITY_PASSWORD:-}"
-          check PHOTON_FUSION_APP_ID "${PHOTON_FUSION_APP_ID:-}"
+          if [ -z "$(printf '%s' "${PHOTON_FUSION_APP_ID:-}" | tr -d '[:space:]')" ] && [ -z "$(printf '%s' "${PHOTON_FUSION_APP_IDS:-}" | tr -d '[:space:]')" ]; then
+            echo "::error title=Missing secret::PHOTON_FUSION_APP_ID (or PHOTON_FUSION_APP_IDS) is empty."
+            missing=1
+          fi
           check PLAYFAB_TITLE_ID "${PLAYFAB_TITLE_ID:-}"
           if [ "$missing" -ne 0 ]; then exit 1; fi
 
@@ -102,7 +106,9 @@ jobs:
         shell: bash
         env:
           PHOTON_FUSION_APP_ID: ${{ secrets.PHOTON_FUSION_APP_ID }}
+          PHOTON_FUSION_APP_IDS: ${{ secrets.PHOTON_FUSION_APP_IDS }}
           PHOTON_VOICE_APP_ID: ${{ secrets.PHOTON_VOICE_APP_ID }}
+          PHOTON_VOICE_APP_IDS: ${{ secrets.PHOTON_VOICE_APP_IDS }}
           PLAYFAB_TITLE_ID: ${{ secrets.PLAYFAB_TITLE_ID }}
           PHOTON_REGION: ${{ inputs.region || 'usw' }}
         run: |

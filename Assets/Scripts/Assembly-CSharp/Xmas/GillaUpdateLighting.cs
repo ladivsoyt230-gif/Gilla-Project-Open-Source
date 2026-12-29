@@ -75,6 +75,8 @@ public class GillaUpdateLighting : MonoBehaviour
         Session s = Session.Begin(scene, ProbesInEditor || !Application.isEditor);
         if (s == null)
         {
+            // On a headset this means the update's lighting table or lightmap textures did not make it into the build.
+            Debug.LogError(Tag + "the update's lighting wasn't applied: its table or lightmap textures are missing" + (Application.isEditor ? " (editor Play)" : " from this build"));
             return;
         }
         int bakery = StopBakery(scene);
